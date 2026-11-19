@@ -13,3 +13,4 @@ sun_hood: true
 true_wdr_db: 120
 ir_range_m: 30
 dori_fp_px: 2675
+distortion_measured: false   # barrel D not yet field-measured for this lens (P11); FOV method only

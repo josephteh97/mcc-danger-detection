@@ -1,7 +1,8 @@
 """Quick checks for hardware list version 65, the budget pole: the bill-of-materials bijection and
 cost, PoE port count and input window, the 4G uplink, the 48 V bus and its hardware cutoff, and the
-unfitted categories (U27-U36, U56). They load the budget profile whatever site.yaml selects.
-U37-U55 and U57 are added with the coverage, dashboard and contingency work."""
+unfitted categories (U27-U36, U56), and the coverage and detection solve on the C385 and the Pi 5
+(U37-U41, U49). They load the budget profile whatever site.yaml selects. U42-U48, U50-U55 and U57
+are added with the dashboard, candidate and contingency work."""
 from _check import check, main, near
 
 import catalog
@@ -118,6 +119,68 @@ def u35():
     mon = catalog.fitted(SITE, "monitor")
     return mon == [], f"battery monitor fitted: {[p['id'] for p in mon] or 'none'}", \
         "the budget pole fits no battery-monitor module, reported not assumed"
+
+
+# --------------------------------------------------------------------------- coverage and detection (U37-U41, U49)
+
+@check("U37", "Ring density on the C385")
+def u37():
+    r = cov.ring_check(SITE)
+    plan = cov.tile_plan(SITE)
+    ok = r["ok"] and r["min_ppm"] >= 100.0 - 1e-9 and plan["tiles"]
+    return ok, (f"lowest {r['min_ppm']:.1f} px/m on the warning ring, full-resolution tiles "
+                f"({plan['count']} of {plan['input_px']} px -> {plan['sustained_fps']:.1f} fps sustained)"), \
+        "the C385 holds 100 px/m round the warning ring, with full-resolution tiles to reach it"
+
+
+@check("U38", "Standoff solved at d = 12.42 m")
+def u38():
+    cam = SITE["fitted"]["camera"]
+    s, d = cov.largest_zone(cam, 100)["fov"]
+    placed = float((sum(c ** 2 for c in SITE["camera"]["xy"])) ** 0.5)
+    ok = near(s, 12.58, 0.05) and near(d, 12.42, 0.05) and near(placed, d, 0.05) and (s - 8.4) >= 0
+    return ok, (f"field-of-view method S {s:.2f} m at d {d:.2f} m; profile places the camera {placed:.2f} m "
+                f"out; 8.4 m ring square fits with {s - 8.4:.2f} m margin"), \
+        "the standoff is solved to S = 12.58 m at d = 12.42 m and the profile places the camera there"
+
+
+@check("U39", "Latency from the fitted AI box")
+def u39():
+    lt = cov.detector_latency(SITE)
+    ok = lt["ai_box"] == "raspberry_pi_5_8gb_poe" and lt["raw_fps"] == 12 and near(lt["sustained_fps"], 4.0, 0.1)
+    return ok, (f"{lt['ai_box']} at {lt['raw_fps']} fps -> {lt['sustained_fps']:.1f} fps sustained "
+                f"across {lt['tiles']} tiles, {lt['frame_ms']:.0f} ms/frame"), \
+        "alarm latency is computed from the fitted AI box's detector rate and the profile's tiling"
+
+
+@check("U40", "Latency against the guide's thresholds")
+def u40():
+    lt = cov.detector_latency(SITE)
+    tr = cov.tracker_margin(SITE)
+    ok = lt["meets"] and lt["dwell_s"] == 1.0 and lt["escalate_s"] == 3.0
+    return ok, (f"{lt['sustained_fps']:.1f} fps sustained ({lt['raw_fps']} fps raw): {lt['frame_ms']:.0f} ms/frame "
+                f"vs {lt['dwell_s']:g} s dwell / {lt['escalate_s']:g} s escalate; worker moves "
+                f"{tr['step_px']:.0f} px/frame against a {tr['box_px']:.0f} px box"), \
+        "the sustained rate meets the guide's 1 s dwell and 3 s escalate, unchanged for the board"
+
+
+@check("U41", "Detector rate traced to the Pi 5 specification")
+def u41():
+    box = SITE["fitted"]["ai_box"]
+    name = box["name"]
+    ok = box["detector_fps"] == 12 and "no NPU" in name and "no CUDA" in name
+    return ok, f"{box['id']}: detector_fps {box['detector_fps']} ({name}); source {box['source']}", \
+        "the 12 fps is the Pi 5's own figure with no accelerator fitted, not scaled from another board"
+
+
+@check("U49", "Height window and default")
+def u49():
+    h_min, h_max, d_far, d_near = cov.height_window(SITE, 100)
+    h = SITE["camera"]["height_m"]
+    ok = near(h_min, 3.31, 0.05) and near(h_max, 8.62, 0.05) and h_min <= h <= h_max
+    return ok, (f"window {h_min:.2f}-{h_max:.2f} m (D_far {d_far:.2f} m, D_near {d_near:.2f} m), "
+                f"default {h:.2f} m inside"), \
+        "the height window is 3.31-8.62 m and the profile's 4.00 m default sits inside it"
 
 
 if __name__ == "__main__":

@@ -43,7 +43,7 @@ def largest_zone(camera, rho):
     s = w_max * z_max / (z_max + w_max)
     out = {"fov": (s, z_max - s / 2)}
     fp, _, d = fx.lens(camera)
-    if d:
+    if d and camera.get("distortion_measured", True):     # needs a field-measured barrel D (P11)
         lo, hi = 0.0, 2.0                     # 1 − 3D·u² − 4D·u³ falls from 1: bisect for its root
         for _ in range(80):
             mid = (lo + hi) / 2
@@ -133,8 +133,10 @@ def pose_check(site, rho=None):
         problems.append(f"{int((~inside).sum())} warning-ring points outside the image")
     if far_ppm < rho:
         problems.append(f"far edge {far_ppm:.0f} px/m < {rho}")
-    if not h_min <= h <= h_max:
-        problems.append(f"camera height {h:.2f} m outside {h_min:.2f}-{h_max:.2f} m")
+    if h < h_min:
+        problems.append(f"camera height {h:.2f} m is {h_min - h:.2f} m below the {h_min:.2f} m minimum")
+    elif h > h_max:
+        problems.append(f"camera height {h:.2f} m is {h - h_max:.2f} m above the {h_max:.2f} m maximum")
     return {"ok": not problems, "problems": problems, "far_edge_ppm": far_ppm, "height_m": h,
             "height_window": (h_min, h_max), "d_far": d_far, "d_near": d_near,
             "distance": float(np.linalg.norm(np.asarray(site["camera"]["xy"]) - look))}
@@ -183,6 +185,66 @@ def laser_reach(site):
             "shortfall_m": max(0.0, far - reach_max)}
 
 
+# --------------------------------------------------------------------------- detector rate and tracking
+
+DWELL_S, ESCALATE_S = 1.0, 3.0      # the guide's thresholds, verbatim; never relaxed to fit a board
+PERSON_WIDTH_M = 0.5                 # shoulder width used to size the tracked box
+WORKER_SPEED_MPS = 1.4              # a walking worker, for the inter-frame displacement
+
+
+def tile_plan(site, detector=None):
+    """How the detector covers the warning-ring region of the native image, and the rate it sustains.
+    With `detector.tiles`, full-resolution tiles `input_px` wide tile the ring's native bounding box
+    and the fitted AI box's `detector_fps` is shared across them (so N tiles give fps/N of complete
+    coverage); otherwise the whole frame is one pass at `detector_fps`. -> dict."""
+    detector = site.get("detector") if detector is None else detector
+    raw_fps = site["fitted"]["ai_box"]["detector_fps"]
+    if not detector or not detector.get("tiles"):
+        return {"tiles": False, "count": 1, "nx": 1, "ny": 1,
+                "raw_fps": raw_fps, "sustained_fps": float(raw_fps)}
+    from world.camera import PinholeCamera
+    n_w, n_h = fx.native_size(site["fitted"]["camera"])
+    pc = PinholeCamera.from_site(site, width=n_w, height=n_h)
+    ring = warn_ring(site)
+    px, z = pc.project(np.hstack([ring, np.zeros((len(ring), 1))]))
+    px = px[z > 0]
+    bw = min(n_w, float(px[:, 0].max())) - max(0.0, float(px[:, 0].min()))
+    bh = min(n_h, float(px[:, 1].max())) - max(0.0, float(px[:, 1].min()))
+    tile = float(detector["input_px"])
+    nx, ny = math.ceil(bw / tile), math.ceil(bh / tile)
+    count = max(1, nx * ny)
+    return {"tiles": True, "count": count, "nx": nx, "ny": ny, "input_px": int(tile),
+            "bbox_px": (round(bw), round(bh)), "raw_fps": raw_fps, "sustained_fps": raw_fps / count}
+
+
+def detector_latency(site):
+    """Alarm latency from the fitted AI box's detector rate and the profile's tiling, against the
+    guide's dwell and escalate thresholds. A sustained rate too low to meet the dwell is a finding
+    about the build, not a reason to relax the threshold. -> dict."""
+    plan = tile_plan(site)
+    fps = plan["sustained_fps"]
+    frame_ms = 1000.0 / fps
+    meets = frame_ms <= DWELL_S * 1000.0
+    findings = [] if meets else [f"sustained {fps:.1f} fps gives a {frame_ms:.0f} ms frame, "
+                                 f"longer than the {DWELL_S:g} s dwell"]
+    return {"ai_box": site["fitted"]["ai_box"]["id"], "raw_fps": plan["raw_fps"], "sustained_fps": fps,
+            "tiles": plan["count"], "frame_ms": frame_ms, "dwell_s": DWELL_S, "escalate_s": ESCALATE_S,
+            "meets": meets, "findings": findings}
+
+
+def tracker_margin(site):
+    """A walking worker's displacement between frames at the sustained rate, against the tracked box
+    width, at the ring's far (lowest-density) edge where the box is smallest. IoU association is
+    marginal when the step is a large fraction of the box. -> dict."""
+    fps = tile_plan(site)["sustained_fps"]
+    ppm = float(ring_check(site)["min_ppm"])
+    step_m = WORKER_SPEED_MPS / fps
+    step_px, box_px = step_m * ppm, PERSON_WIDTH_M * ppm
+    ratio = step_px / box_px
+    return {"fps": fps, "speed_mps": WORKER_SPEED_MPS, "step_m": step_m, "ppm": ppm,
+            "step_px": step_px, "box_px": box_px, "ratio": ratio, "marginal": ratio >= 0.5}
+
+
 # --------------------------------------------------------------------------- report
 
 def report(site):
@@ -190,8 +252,12 @@ def report(site):
     rho = _rho(site)
     fp, q, d = fx.lens(cam)
     lines = [f"camera {cam['id']}: f/p {fp:.0f} px, q {q:.3f}, D {d:.3f}"]
-    for m, (s, dist) in largest_zone(cam, rho).items():
+    lz = largest_zone(cam, rho)
+    for m, (s, dist) in lz.items():
         lines.append(f"largest zone at {rho} px/m ({m}): {s:.1f} m square, camera {dist:.1f} m from its centre")
+    if "distortion" not in lz and cam.get("dori_fp_px"):
+        lines.append(f"largest zone at {rho} px/m (distortion): not run — barrel D not measured for "
+                     f"{cam['id']} (P11), not substituting another camera's D")
     p = pose_check(site, rho)
     lines.append(f"pose: {p['distance']:.1f} m from the pit centre, camera {p['height_m']:.2f} m up "
                  f"(window {p['height_window'][0]:.2f}-{p['height_window'][1]:.2f} m), far edge "
@@ -204,6 +270,15 @@ def report(site):
     lr = laser_reach(site)
     lines.append(f"laser: far corner {lr['far_m']:.2f} m, reach {lr['reach_m']:.2f} m: "
                  + ("OK" if lr["ok"] else f"short by {lr['shortfall_m']:.2f} m"))
+    if site.get("detector"):
+        lt = detector_latency(site)
+        lines.append(f"detector: {lt['ai_box']} at {lt['raw_fps']:.0f} fps, {lt['tiles']} tile(s) -> "
+                     f"{lt['sustained_fps']:.1f} fps sustained, {lt['frame_ms']:.0f} ms/frame vs "
+                     f"{lt['dwell_s']:g} s dwell: " + ("OK" if lt["meets"] else "; ".join(lt["findings"])))
+        tr = tracker_margin(site)
+        lines.append(f"tracker: worker {tr['speed_mps']:.1f} m/s moves {tr['step_px']:.0f} px/frame at "
+                     f"{tr['fps']:.1f} fps against a {tr['box_px']:.0f} px box"
+                     + (" — IoU association marginal" if tr["marginal"] else ""))
     return "\n".join(lines)
 
 

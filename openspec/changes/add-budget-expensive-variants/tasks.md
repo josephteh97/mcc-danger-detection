@@ -52,20 +52,20 @@ Every file carries `source` (hardware list version 65, 18 Nov 2026, plus the lis
 
 ## 6. Coverage and detection on the budget pole
 
-- [ ] 6.1 Solve the budget standoff with the field-of-view method at ρ = 100 px/m on N = 3840, θ = 91.5°: W_max = 38.40 m, z_max = 18.70 m, S = 12.58 m, **d = 12.42 m**; confirm the method reproduces v11's U14 numbers (S = 11.53 m at d = 10.43 m) before using it
-- [ ] 6.2 Confirm the solved zone clears the requirement: the 3 m ring round the 2.4 × 1.6 m pit needs 8.4 m against S = 12.58 m, 4.18 m of margin
-- [ ] 6.3 Run the distortion method only once D has been measured for the C385 (P11); until then report that it was not run rather than borrowing another camera's D
-- [ ] 6.4 Budget `detector.tiles` / `detector.input_px` set to what a Pi 5 sustains at 12 fps; alarm latency from `ai_box.detector_fps`
-- [ ] 6.5 Height window from the existing rule with **ground distances to the warning ring**, not z_max: D_near = 8.62 m, D_far = 16.22 m, θ_min = 11.537°, giving 3.31–8.62 m; confirm it reproduces v11's published 2.7–5.7 m at d = 9.5 m
-- [ ] 6.6 Flag a height outside the window with the bound it breaks and by how much; never clamp
-- [ ] 6.7 Verify: U37–U41 and U49 pass; `python3 -m tools.coverage --profile budget` reports d = 12.42 ± 0.05 m and the window 3.31–8.62 m
+- [x] 6.1 Solve the budget standoff with the field-of-view method at ρ = 100 px/m on N = 3840, θ = 91.5°: W_max = 38.40 m, z_max = 18.70 m, S = 12.58 m, **d = 12.42 m**; confirm the method reproduces v11's U14 numbers (S = 11.53 m at d = 10.43 m) before using it
+- [x] 6.2 Confirm the solved zone clears the requirement: the 3 m ring round the 2.4 × 1.6 m pit needs 8.4 m against S = 12.58 m, 4.18 m of margin
+- [x] 6.3 Run the distortion method only once D has been measured for the C385 (P11); until then report that it was not run rather than borrowing another camera's D
+- [x] 6.4 Budget `detector.tiles` / `detector.input_px` set to what a Pi 5 sustains at 12 fps; alarm latency from `ai_box.detector_fps`
+- [x] 6.5 Height window from the existing rule with **ground distances to the warning ring**, not z_max: D_near = 8.62 m, D_far = 16.22 m, θ_min = 11.537°, giving 3.31–8.62 m; confirm it reproduces v11's published 2.7–5.7 m at d = 9.5 m
+- [x] 6.6 Flag a height outside the window with the bound it breaks and by how much; never clamp
+- [x] 6.7 Verify: U37–U41 and U49 pass; `python3 -m tools.coverage --profile budget` reports d = 12.42 ± 0.05 m and the window 3.31–8.62 m
 
 ## 6b. Detector rate against the density requirement
 
-- [ ] 6b.1 Record the finding: the far edge of the ring has 115.3 px/m natively, so a downscaled detector input cannot meet 100 px/m — 640 px gives 19.2, 1280 px gives 38.4, and the minimum input that reaches 100 px/m is 3330 px. Full-resolution tiles are therefore mandatory on the budget pole, not optional
-- [ ] 6b.2 Compute the tile count over the zone region at the default pose and the sustained rate it implies (≈3 tiles of 640 px, ≈4 fps from the Pi's 12 fps); feed that rate, not 12, into the latency and tracker models
-- [ ] 6b.3 Check tracker stability at the sustained rate: a worker at 1.4 m/s moves ≈0.35 m between frames at 4 fps, ≈40 px against a person box ≈58 px wide, so IoU association is marginal and the dwell timer depends on it
-- [ ] 6b.4 Verify: U37 and U40 report the sustained rate they used, and the tracker check reports the inter-frame displacement in pixels
+- [x] 6b.1 Record the finding: the far edge of the ring has 115.3 px/m natively, so a downscaled detector input cannot meet 100 px/m — 640 px gives 19.2, 1280 px gives 38.4, and the minimum input that reaches 100 px/m is 3330 px. Full-resolution tiles are therefore mandatory on the budget pole, not optional
+- [x] 6b.2 Compute the tile count over the zone region at the default pose and the sustained rate it implies (≈3 tiles of 640 px, ≈4 fps from the Pi's 12 fps); feed that rate, not 12, into the latency and tracker models
+- [x] 6b.3 Check tracker stability at the sustained rate: a worker at 1.4 m/s moves ≈0.35 m between frames at 4 fps, ≈40 px against a person box ≈58 px wide, so IoU association is marginal and the dwell timer depends on it
+- [x] 6b.4 Verify: U37 and U40 report the sustained rate they used, and the tracker check reports the inter-frame displacement in pixels
 
 ## 6c. Candidate accelerator line
 
